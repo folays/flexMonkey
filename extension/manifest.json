@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "flexMonkey",
-  "version": "0.46.1",
+  "version": "0.47",
   "description": "Run your own scripts on the sites you choose: kept in the extension or read from a folder on your disk.",
   "minimum_chrome_version": "138",
   "permissions": ["userScripts", "webNavigation", "storage", "unlimitedStorage"],

@@ -148,6 +148,9 @@ flexMonkey.ready.then(() => { /* stored values are up to date */ });
 flexMonkey.getValue(key, defaultValue); // per-site persistent values, private to the extension
 flexMonkey.setValue(key, value);        // value must be JSON-serializable
 flexMonkey.deleteValue(key);
+flexMonkey.range(from, to);             // sorted [[key, value], ...]; also range({ prefix })
+flexMonkey.batch({ set: { key: value }, delete: [key] }); // all or nothing
+flexMonkey.compareAndSet(key, expected, value); // false if another tab changed it
 flexMonkey.dark("black");               // "black" | "dark-gray" | "gray" | "off"
 flexMonkey.dark("gray", { background: "#ddd" });
 ```

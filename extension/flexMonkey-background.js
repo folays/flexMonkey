@@ -627,9 +627,17 @@ async function aiImport(domain, { n, sig, code: received }) {
 }
 
 // ---- messages from the user scripts ----
-// getAll (fresh values at page start), setValue, deleteValue. The domain comes from Chrome
-// (sender.url), not from the message, so a script can only touch its own domain's values.
-// Returns the values for getAll, nothing otherwise.
+// getAll (fresh values at page start), setValue, deleteValue, batch, compareAndSet. The domain comes
+// from Chrome (sender.url), not from the message, so a script can only touch its own domain's values.
+// Returns the values for getAll, { ok: true, ... } for a write once it is saved.
+// A write is atomic: messages are handled one at a time (queue), and all the values of a domain are
+// one entry of the storage, replaced in one go.
+const sameJson = (a, b) => {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== "object" || typeof b !== "object" || Array.isArray(a) !== Array.isArray(b)) return false;
+  const keys = Object.keys(a); // in any order: the storage does not keep the order of the keys
+  return keys.length === Object.keys(b).length && keys.every((k) => Object.hasOwn(b, k) && sameJson(a[k], b[k]));
+};
 async function onScriptMessage(msg, sender) {
   const domain = siteOfUrl(sender.url);
   if (!domain) return;
@@ -637,13 +645,31 @@ async function onScriptMessage(msg, sender) {
   if (msg.flexMonkey === "aiImport") return await aiImport(domain, msg);
   if (!(await idsFor(domain)).length) return;
   if (msg.flexMonkey === "getAll") return await readValues(domain);
-  if (typeof msg.key !== "string") return;
+  const { key } = msg;
+  const isBatch = msg.flexMonkey === "batch";
+  if (!isBatch && typeof key !== "string") return;
   // Rebuilt as a null-prototype map: a key such as "__proto__" is stored as plain data.
   const values = Object.assign(Object.create(null), await readValues(domain));
-  if (msg.flexMonkey === "setValue") values[msg.key] = msg.value;
-  else if (msg.flexMonkey === "deleteValue") delete values[msg.key];
-  else return;
+  const answer = { ok: true };
+  if (msg.flexMonkey === "setValue") values[key] = msg.value;
+  else if (msg.flexMonkey === "deleteValue") delete values[key];
+  else if (isBatch) {
+    if (!Array.isArray(msg.set) || !Array.isArray(msg.delete)) return;
+    if (!msg.set.every((e) => Array.isArray(e) && e.length === 2 && typeof e[0] === "string")) return;
+    if (!msg.delete.every((k) => typeof k === "string")) return;
+    for (const [k, v] of msg.set) values[k] = v;
+    for (const k of msg.delete) delete values[k];
+  } else if (msg.flexMonkey === "compareAndSet") {
+    // Lists of 0 or 1 value: [] = no value.
+    if (!Array.isArray(msg.expected) || !Array.isArray(msg.value)) return;
+    const now = Object.hasOwn(values, key) ? [values[key]] : [];
+    if (!sameJson(now, msg.expected)) return { ok: true, done: false, now };
+    if (msg.value.length) values[key] = msg.value[0];
+    else delete values[key];
+    Object.assign(answer, { done: true, now: msg.value });
+  } else return;
   await chrome.storage.local.set({ [valuesKey(domain)]: { ...values } });
+  return answer;
 }
 
 // ---- messages from the extension's own pages (popup, options) ----
@@ -865,10 +891,15 @@ chrome.webNavigation.onBeforeNavigate.addListener((details) => {
   if (details.frameId === 0) enqueue(() => onNavigation(details.url));
 });
 chrome.runtime.onUserScriptMessage.addListener((msg, sender, sendResponse) => {
-  // In the queue: a getAll sees every write sent before it. Always answer (undefined on error).
+  // In the queue: a getAll sees every write sent before it. Always answer.
   let result;
   enqueue(async () => {
-    result = await onScriptMessage(msg, sender);
+    try {
+      result = await onScriptMessage(msg, sender);
+    } catch (e) {
+      if (msg && msg.flexMonkey !== "getAll") result = { ok: false, error: String((e && e.message) || e) };
+      throw e; // also shown as the red ERR badge
+    }
   }).then(() => sendResponse(result));
   return true; // the answer is asynchronous
 });

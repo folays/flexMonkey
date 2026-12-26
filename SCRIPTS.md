@@ -171,6 +171,10 @@ Rule of thumb: `USER_SCRIPT` unless the script must touch JavaScript objects of 
 flexMonkey.getValue(key, defaultValue)  // stored value (a copy), or defaultValue
 flexMonkey.setValue(key, value)         // value must be JSON-serializable
 flexMonkey.deleteValue(key)
+flexMonkey.range(from, to, { reverse, limit })       // sorted [[key, value], …], from <= key < to
+flexMonkey.range({ prefix, reverse, limit })         // the same, for the keys starting with prefix
+flexMonkey.batch({ set: { key: value }, delete: [key] })  // everything is saved, or nothing
+flexMonkey.compareAndSet(key, expected, value)       // a Promise of true, or false: nothing written
 flexMonkey.ready                        // a Promise, see below
 flexMonkey.dark(level, { background })  // "black" | "dark-gray" | "gray" | "off"
 ```
@@ -181,7 +185,37 @@ A script for `*.example.com` therefore has separate values on `a.example.com` an
 script for `http://example.com` has others in `https`. In these two cases, the values are only there after
 `flexMonkey.ready`. They survive browser restarts and extension
 updates. `setValue` is visible at once to `getValue` in the same page; it is saved in the
-background.
+background. `setValue`, `deleteValue`, `batch` and `compareAndSet` return a promise, fulfilled once the
+value is saved and rejected if it was not.
+
+**A small database**: `range`, `batch` and `compareAndSet` are enough to build tables and indexes on top
+of the values. One key per item, instead of one big array, lets two tabs add items without erasing
+those of each other:
+
+```js
+await flexMonkey.batch({ set: { "item/0042": { city: "Lyon" }, "by-city/Lyon/0042": 1 } });
+flexMonkey.range({ prefix: "by-city/Lyon/" });         // [["by-city/Lyon/0042", 1]]
+flexMonkey.range("item/0010", "item/0021", { limit: 5 });
+flexMonkey.range(lastKey + "\0", null, { limit: 50 }); // the next page
+```
+
+- `from` is included, `to` is excluded, and `null` means no bound. There is no greatest key, so `prefix`
+  exists for "everything under this name".
+- Keys are sorted as text: `"10"` comes before `"9"`. Numbers need leading zeros.
+- `range` answers from what the page knows, like `getValue`: the values at its load (after
+  `flexMonkey.ready`) and its own writes, not those made since by another tab.
+- `compareAndSet` compares with the saved value, other tabs included. `undefined` means "no value", as
+  `expected` or as `value`. After it, `getValue(key)` gives the saved value, so a counter is a loop:
+
+  ```js
+  for (;;) {
+    const n = flexMonkey.getValue("count", undefined);
+    if (await flexMonkey.compareAndSet("count", n, (n || 0) + 1)) break;
+  }
+  ```
+
+- All the values of a site are read at each page load and rewritten together at each write. It is made for
+  light data: with 20,000 short keys, one write took about 0.1 s on a desktop computer.
 
 **`flexMonkey.ready`**: the values available when the script starts may be one page load behind
 (typically: a value written just before an F5). `ready` resolves once they are up to
@@ -225,7 +259,7 @@ a script that works today may stop working when the site changes.
 - *Needing both the page's variables and stored values*: no world gives both. Two scripts can
   exchange custom DOM events, which the page can see and forge.
 - *Several tabs*: a value written in one tab is seen by another one at its next load, not live. If
-  both write the same key, the last one wins.
+  both write the same key, the last one wins, unless they use `compareAndSet`.
 
 **Does not work**:
 
