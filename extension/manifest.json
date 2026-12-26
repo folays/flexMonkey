@@ -1,0 +1,24 @@
+{
+  "manifest_version": 3,
+  "name": "flexMonkey",
+  "version": "0.44",
+  "description": "Run your own scripts on the sites you choose: kept in the extension or read from a folder on your disk.",
+  "minimum_chrome_version": "138",
+  "permissions": ["userScripts", "webNavigation", "storage", "unlimitedStorage"],
+  "host_permissions": ["<all_urls>"],
+  "background": {
+    "service_worker": "flexMonkey-background.js",
+    "type": "module"
+  },
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
+  },
+  "sandbox": {
+    "pages": ["check.html"]
+  },
+  "action": {
+    "default_title": "flexMonkey",
+    "default_popup": "popup.html"
+  }
+}

@@ -1,0 +1,156 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: LicenseRef-MITNC-1.1 -->
+<!-- Rights-Reserved: TDM reserved under EU 2019/790 Art. 4(3), subject to LICENSE -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>flexMonkey, by @folays</title>
+<style>
+  body { font: 14px system-ui, sans-serif; margin: 0; background: #1e1e1e; color: #e8e8e8; }
+  main { max-width: 1120px; margin: 0 auto; padding: 16px 24px 48px; }
+  h1 { font-size: 20px; }
+  .by { font-size: 14px; font-weight: normal; color: #9ac; text-decoration: none; }
+  .by:hover { text-decoration: underline; }
+  h2 { font-size: 15px; margin: 28px 0 8px; border-bottom: 1px solid #444; padding-bottom: 4px; }
+  p.hint { color: #aaa; font-size: 13px; margin: 6px 0; }
+  ul.hint { color: #d9a34a; font-size: 13px; margin: 4px 0; padding-left: 20px; }
+  code { background: #2c2c2c; padding: 1px 4px; border-radius: 3px; }
+  input[type=text], select, textarea {
+    background: #2a2a2a; color: #eee; border: 1px solid #555; border-radius: 4px; padding: 5px 7px; font: inherit;
+  }
+  button { background: #3a3a3a; color: #eee; border: 1px solid #666; border-radius: 4px; padding: 5px 10px; font: inherit; cursor: pointer; }
+  button:hover { background: #4a4a4a; }
+  button.primary { background: #2d5f9a; border-color: #4a80c0; }
+  button.danger { color: #f99; }
+  input.missing { border-color: #f55; background: #3a2222; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .grow { flex: 1; min-width: 240px; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #333; white-space: nowrap; }
+  th { color: #aaa; font-weight: normal; font-size: 12px; }
+  td.domain { font-family: ui-monospace, monospace; }
+  .status { padding: 8px 12px; border-radius: 4px; margin: 6px 0; }
+  .status.bad { background: #4a1f1f; border: 1px solid #a44; }
+  .status.good { background: #1f3a24; border: 1px solid #4a8; }
+  #msg { min-height: 1.4em; margin: 10px 0; white-space: pre-wrap; }
+  #msg.err { color: #f77; }
+  #msg.ok { color: #7c7; }
+  #editor { display: none; }
+  #editor.open { display: block; }
+  textarea.small { width: 100%; box-sizing: border-box; height: 110px; margin: 8px 0; font: 13px/1.4 ui-monospace, monospace; resize: vertical; }
+  button.draft { font-size: 11px; padding: 1px 6px; margin-left: 8px; color: #d9a34a; border-color: #d9a34a; }
+  tr.broken td.domain { color: #f77; }
+  td.domain { white-space: pre; }
+  td .site { color: #aaa; }
+  td .row { flex-wrap: nowrap; }
+  td.where { color: #aaa; font-size: 13px; max-width: 230px; overflow: hidden; text-overflow: ellipsis; }
+  .editable { cursor: text; border-bottom: 1px dotted #888; }
+  .editable:hover { color: #9cf; }
+  tr.missing td { color: #777; }
+  tr.off td.domain { color: #777; text-decoration: line-through; }
+  #code {
+    width: 100%; box-sizing: border-box; height: 60vh; font: 13px/1.4 ui-monospace, "DejaVu Sans Mono", Menlo, Consolas, monospace;
+    tab-size: 2; white-space: pre; overflow: auto; resize: vertical;
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>flexMonkey, <a class="by" href="https://github.com/folays" target="_blank" rel="noopener noreferrer">by @folays</a></h1>
+  <div id="checks"></div>
+  <div id="msg"></div>
+
+  <h2>Import a script</h2>
+  <p class="hint">
+    Paste a script here, written by an AI or given by somebody: its address and settings are read from its header.
+    To have one written: copy the request, paste it to your AI assistant and complete it with what you want.
+    A script acts on the site with your session: read it, or trust who gives it.
+  </p>
+  <div class="row">
+    <select id="impScheme" title="http also covers https"><option value="https">https</option><option value="http">http + https</option></select>
+    <span>://</span>
+    <input type="text" id="impSite" class="grow" placeholder="domain, like www.example.com or *.example.com" spellcheck="false">
+    <span>:</span>
+    <input type="text" id="impPort" value="443" size="5" title="443: the normal port of https. *: any port" spellcheck="false">
+    <label>Name <input type="text" id="impName" value="main" title="Name of the script" spellcheck="false"></label>
+    <button id="impCopy">Copy request for an AI</button>
+  </div>
+  <textarea id="impCode" class="small" spellcheck="false" placeholder="Paste the script here"></textarea>
+  <div id="impPanel" hidden>
+    <div class="row">
+      <label>Run at <select id="impRunAt"></select></label>
+      <label>World <select id="impWorld"></select></label>
+      <label><input type="checkbox" id="impJquery"> jQuery</label>
+      <button id="impSave" class="primary">Import</button>
+      <button id="impCancel">Cancel</button>
+    </div>
+    <p class="hint" id="impRuns"></p>
+    <ul class="hint" id="impNotes"></ul>
+  </div>
+
+  <h2>Scripts</h2>
+  <p class="hint">
+    A site can have several scripts, run on all its pages. A site is an address:
+    <code>www.example.com</code> (https), <code>nas.example.com:8443</code> or <code>http://localhost:8080</code> are three
+    separate sites; <code>*.example.com</code> covers all the sub-domains, <code>nas.example.com:*</code> all the ports. Everything listed here runs, unless you
+    switch it off. For a script kept in the extension, click its
+    address or its name to change it. World <b>MAIN</b> runs in the page's own JavaScript world (the page can see the script; no
+    <code>flexMonkey</code> API there).
+  </p>
+  <table>
+    <thead><tr><th>On</th><th>Runs on, name</th><th>Where</th><th>Run at</th><th>World</th><th>jQuery</th><th></th></tr></thead>
+    <tbody id="domains"></tbody>
+  </table>
+  <div id="restorable"></div>
+  <div class="row" style="margin-top:10px">
+    <input type="text" id="newDomain" class="grow" placeholder="www.example.com" spellcheck="false">
+    <input type="text" id="newName" value="main" title="Name of the script" spellcheck="false">
+    <button id="addDomain" class="primary">Add an empty script</button>
+  </div>
+
+  <div id="editor">
+    <h2>Script of <span id="editDomain"></span></h2>
+    <textarea id="code" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+    <div class="row" style="margin-top:8px">
+      <button id="saveCode" class="primary">Save (Ctrl+S)</button>
+      <button id="closeEditor">Close</button>
+    </div>
+  </div>
+
+  <h2>Backup</h2>
+  <p class="hint">
+    Internal scripts, settings and stored values only exist in this browser: removing the extension deletes them.
+    The backup file holds all of them (it can be private). Importing one replaces the scripts and the stored values which have the same names here, and keeps all the others.
+  </p>
+  <div class="row">
+    <button id="exportAll">Export to a file</button>
+    <button id="importAll">Import a file…</button>
+    <input type="file" id="importFile" accept=".json,application/json" hidden>
+  </div>
+
+  <h2>Scripts folder</h2>
+  <p class="hint">
+    To add a script, drop a file: <code>www.example.com.js</code>, or as many as you want in a folder of the name of
+    the site: <code>www.example.com/green-banner.js</code>. It is listed above and runs at the next page load.
+    The name of the file or folder gives the domain, in https. Everything else is in the header of the file: another
+    scheme, a port, sub-domains of that domain (<code>// @site http://nas.example.com:8080</code> in
+    <code>example.com/</code>), and the settings. Here, a file can only be switched on or off.
+  </p>
+  <p class="hint">
+    Absolute path of the folder. An extension cannot know your home directory, so type it once. Whoever can write in
+    this folder can run code on your sites: keep it writable by you only.
+  </p>
+  <div class="row">
+    <input type="text" id="diskRoot" class="grow" spellcheck="false">
+    <button id="saveRoot" class="primary">Save</button>
+  </div>
+  <p class="hint" id="ignored" style="color:#d9a34a"></p>
+  <p class="hint" id="rootNote"></p>
+  <p class="hint" id="rootHint"></p>
+  <ul class="hint" id="rootPitfalls"></ul>
+</main>
+<script src="lib/flexMonkey-header.js"></script>
+<script src="lib/flexMonkey-ui.js"></script>
+<script src="options.js"></script>
+</body>
+</html>
