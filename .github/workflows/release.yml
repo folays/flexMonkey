@@ -23,7 +23,41 @@ permissions:
   attestations: write  # store the attestation
 
 jobs:
+  # Runs before the approval asked by the environment "release". The tag has to be signed (git tag -s)
+  # by one of the PGP keys in SIGNERS: a "Verified" badge is not enough, any account can have one.
+  tag-signature:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      SIGNERS: FFFFD8D7072B0998FE2EDC3078391A63DC60777F  # primary key fingerprints, space separated
+      SIGNERS_KEYS: https://github.com/folays.gpg        # where the public keys are read, not trusted by itself
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check that the tag is signed by an allowed key
+        shell: bash
+        run: |
+          fail() { echo "::error::tag $GITHUB_REF_NAME: $1"; exit 1; }
+          ref="refs/tags/$GITHUB_REF_NAME"
+          # The checkout may keep only the commit: fetch the tag object, which holds the signature.
+          git fetch --quiet --force --depth=1 origin "+$ref:$ref"
+          [ "$(git cat-file -t "$ref")" = tag ] || fail "not a signed tag (lightweight)"
+          # The signature covers the name written inside the tag, not the name it was pushed under.
+          [ "$(git for-each-ref --format='%(tag)' "$ref")" = "$GITHUB_REF_NAME" ] || fail "signed under another name"
+          [ "$(git rev-parse "$ref^{commit}")" = "$(git rev-parse HEAD)" ] || fail "not the commit checked out"
+          GNUPGHOME=$(mktemp -d); export GNUPGHOME
+          curl -fsSL "$SIGNERS_KEYS" | gpg --batch --quiet --import
+          status=$(git verify-tag --raw "$ref" 2>&1) || fail "no valid signature from a known key"
+          # GOODSIG is absent when the key is expired or revoked.
+          grep -q '^\[GNUPG:\] GOODSIG ' <<< "$status" || fail "signature not good (expired or revoked key?)"
+          signer=$(awk '$2 == "VALIDSIG" { print $NF }' <<< "$status")
+          [[ -n "$signer" && " $SIGNERS " == *" $signer "* ]] || fail "signed by $signer, which is not allowed"
+          echo "signed by $signer"
+
   release:
+    needs: tag-signature
     runs-on: ubuntu-latest
     environment: release
     steps:
