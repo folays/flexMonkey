@@ -130,7 +130,7 @@ const runsOn = (id, opt) => (opt && opt.site) || (parseId(id) || {}).host;
 // Ids of the scripts which run on an address: its own, and those of the patterns which cover it.
 async function idsFor(address) {
   const all = await getScripts();
-  const ids = Object.keys(all).filter((id) => siteCovers(runsOn(id, normalize(all[id])), address) && !normalize(all[id]).missing);
+  const ids = Object.keys(all).filter((id) => parseId(id) && siteCovers(runsOn(id, normalize(all[id])), address) && !normalize(all[id]).missing);
   const key = (id) => parseId(id).name + " " + id;
   return ids.sort((a, b) => (key(a) < key(b) ? -1 : 1));
 }
