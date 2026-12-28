@@ -13,22 +13,35 @@ Chrome 138 or later (Manifest V3, `chrome.userScripts`). Works on Linux, macOS a
 
 ## Install
 
-1. Get `flexMonkey.zip` from a release and unzip it (or clone this repository).
-2. Open `chrome://extensions`, enable **Developer mode**, click **Load unpacked** and select the
-   `extension/` folder.
-3. On the flexMonkey card, open **Details** and enable:
+1. Install it from the
+   **[Chrome Web Store](https://chromewebstore.google.com/detail/flexmonkey/mppanlmakfdoeojnckjddlgcoppjjaoh)**.
+2. Open `chrome://extensions`. On the flexMonkey card, open **Details** and enable:
    - **Allow User Scripts** (required);
    - **Allow access to file URLs** (only if you use scripts from disk).
-4. Open the options page (toolbar icon, **Options…**).
+3. Open the options page (toolbar icon, **Options…**).
 
-On **Linux**, steps 1 and 2 can be replaced by dragging `flexMonkey.crx` (from a release) onto the
-`chrome://extensions` page, with **Developer mode** enabled. On macOS, Chrome
-installs such a `.crx` but keeps it disabled, with no way to enable it, because it does not come from the
-Chrome Web Store; its documentation says the same for Windows. Steps 1 and 2 work there.
+Chrome updates it by itself. A new version is reviewed by Google first, so the store may be behind the
+[releases](https://github.com/folays/flexMonkey/releases) of this page.
 
-Neither the zip nor the `.crx` updates itself: you choose when to install a new version. With the
-zip, replace the content of the same folder and reload the extension: your sites, scripts and
-values are attached to that folder's path.
+### Without the store
+
+You choose when to install a new version: nothing updates by itself.
+
+- **Zip** (Linux, macOS, Windows): get `flexMonkey.zip` from a release and unzip it (or clone this
+  repository). Open `chrome://extensions`, enable **Developer mode**, click **Load unpacked** and select the
+  `extension/` folder. To update, replace the content of the same folder and reload the extension: your
+  sites, scripts and values are attached to that folder's path.
+- **`.crx`** (Linux only): drag `flexMonkey.crx` from a release onto the `chrome://extensions` page, with
+  **Developer mode** enabled. On macOS, Chrome installs such a file but keeps it disabled, with no way to
+  enable it, because it does not come from the store; its documentation says the same for Windows.
+
+Then steps 2 and 3 above.
+
+### From one to the other
+
+For Chrome, the store version, the zip and the `.crx` are different extensions: each has its own scripts and
+values. To move: **Backup** and export in the options page of the old one, import in the new one, check that
+everything is there, then remove the old one. Do not leave both on: your scripts would run twice.
 
 ## Use
 
@@ -186,7 +199,8 @@ goal is that **only you** decide what it does:
 - **Disk reads are limited** to your scripts folder: the files `<host>.js` and `<host>/*.js`, and the list of
   its files, read at each navigation. Opening a site
   reads those of that site; the browser start, **Reload scripts** and the options page read them all.
-- **No remote code**: no update URL, nothing is fetched from the network.
+- **No remote code**: flexMonkey fetches nothing from the network. The version of the store is updated by
+  Chrome; the zip and the `.crx` of a release have no update URL.
 
 What you should know:
 
@@ -219,6 +233,11 @@ gh attestation verify flexMonkey.zip --repo <owner>/flexMonkey \
 
 (The same for `flexMonkey.crx`.) It proves that the file was built by that workflow from the commit of
 that tag, not that someone reviewed this commit.
+
+The file distributed by the Chrome Web Store is signed again by Google, so it is not the same file as the
+`.crx` of the release. In the first version published there, compared file by file, the code was identical, with
+two differences: an `update_url` line added to `manifest.json`, and an added
+`_metadata/verified_contents.json`.
 
 ## License
 
