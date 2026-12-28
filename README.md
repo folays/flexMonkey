@@ -27,11 +27,11 @@ Chrome updates it by itself. A new version is reviewed by Google first, so the s
 
 You choose when to install a new version: nothing updates by itself.
 
-- **Zip** (Linux, macOS, Windows): get `flexMonkey.zip` from a release and unzip it (or clone this
+- **Zip** (Linux, macOS, Windows): get `flexMonkey-<version>_unsigned.zip` from a release and unzip it (or clone this
   repository). Open `chrome://extensions`, enable **Developer mode**, click **Load unpacked** and select the
   `extension/` folder. To update, replace the content of the same folder and reload the extension: your
   sites, scripts and values are attached to that folder's path.
-- **`.crx`** (Linux only): drag `flexMonkey.crx` from a release onto the `chrome://extensions` page, with
+- **`.crx`** (Linux only): drag `flexMonkey-<version>_signed-github.crx` from a release onto the `chrome://extensions` page, with
   **Developer mode** enabled. On macOS, Chrome installs such a file but keeps it disabled, with no way to
   enable it, because it does not come from the store; its documentation says the same for Windows.
 
@@ -74,6 +74,8 @@ In the options page:
   to rename it. A file is changed on the disk.
 - **A file that disappears** is remembered with its switch and settings, in case it comes back. **Forget**
   removes that memory.
+- **Scripts folder**: **Disable** stops using it. Its scripts no longer run, your files are not touched, and
+  the switches are kept in case you set the folder again.
 - **On**: untick to stop a script without deleting it.
 - **Add an empty script**: type an address (`www.example.com`, `http://localhost:8080`), a pattern
   (`*.example.com`) or paste a URL, and a name.
@@ -215,9 +217,9 @@ Found a problem? Please open an issue.
 
 ## Build
 
-`./build.sh` writes `dist/flexMonkey.zip` (same sources and same zlib version, same
+`./build.sh` writes `dist/flexMonkey-<version>_unsigned.zip` (same sources and same zlib version, same
 bytes). With a private
-key in `_keys/flexMonkey.pem` it also packs a signed `dist/flexMonkey.crx`.
+key in `_keys/flexMonkey.pem` it also packs `dist/flexMonkey-<version>_signed-<your user name>.crx`.
 
 `./pack-crx.py extension <key.pem> <output.crx>` packs a signed `.crx` without a browser, with an RSA
 or P-256 private key.
@@ -226,12 +228,12 @@ Release files are built by GitHub Actions with a build provenance attestation. T
 downloaded file was built from this repository:
 
 ```sh
-gh attestation verify flexMonkey.zip --repo <owner>/flexMonkey \
+gh attestation verify flexMonkey-<version>_unsigned.zip --repo <owner>/flexMonkey \
   --signer-workflow <owner>/flexMonkey/.github/workflows/release.yml \
   --source-ref refs/tags/v<version>
 ```
 
-(The same for `flexMonkey.crx`.) It proves that the file was built by that workflow from the commit of
+(The same for the `.crx`.) It proves that the file was built by that workflow from the commit of
 that tag, not that someone reviewed this commit.
 
 The file distributed by the Chrome Web Store is signed again by Google, so it is not the same file as the

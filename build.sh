@@ -3,7 +3,8 @@
 # Rights-Reserved: TDM reserved under EU 2019/790 Art. 4(3), subject to LICENSE
 # Build flexMonkey.
 #
-#   ./build.sh          dist/flexMonkey.zip, and dist/flexMonkey.crx if _keys/flexMonkey.pem exists
+#   ./build.sh          dist/flexMonkey-<version>_unsigned.zip, and if _keys/flexMonkey.pem exists,
+#                       dist/flexMonkey-<version>_signed-<your user name>.crx
 #   ./build.sh --bump   same, after adding 1 to the last number of "version" in the manifest
 #
 # The zip is deterministic (sorted names, fixed dates and modes): the same sources always give
@@ -28,9 +29,10 @@ EOF
 fi
 
 mkdir -p dist
-python3 - <<'EOF'
-import os, zipfile
-out = "dist/flexMonkey.zip"
+OUT=dist/flexMonkey-$(python3 -c 'import json; print(json.load(open("extension/manifest.json"))["version"])')
+python3 - "${OUT}_unsigned.zip" <<'EOF'
+import os, sys, zipfile
+out = sys.argv[1]
 names = sorted(
     os.path.join(d, f) for d, _, fs in os.walk("extension") for f in fs
 )
@@ -42,15 +44,16 @@ with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         z.writestr(info, open(n, "rb").read())
 print("OK  zip=" + out)
 EOF
-sha256sum dist/flexMonkey.zip
+sha256sum "${OUT}_unsigned.zip"
 
 if [ -f _keys/flexMonkey.pem ]; then
   # Chromium writes extension.crx next to the extension folder.
   rm -f extension.crx
   chromium --pack-extension="$PWD/extension" --pack-extension-key="$PWD/_keys/flexMonkey.pem" --no-message-box
-  mv extension.crx dist/flexMonkey.crx
+  CRX="${OUT}_signed-$(id -un).crx"
+  mv extension.crx "$CRX"
   # Extension ID = first 128 bits of sha256(public key DER), hex digits mapped 0-f -> a-p.
   ID=$(openssl rsa -in _keys/flexMonkey.pem -pubout -outform DER 2>/dev/null | sha256sum | head -c 32 | tr '0-9a-f' 'a-p')
-  echo "OK  id=$ID  crx=dist/flexMonkey.crx"
-  echo ">>> drag dist/flexMonkey.crx onto the chrome://extensions page, check the version on the card"
+  echo "OK  id=$ID  crx=$CRX"
+  echo ">>> drag $CRX onto the chrome://extensions page, check the version on the card"
 fi

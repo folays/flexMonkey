@@ -31,7 +31,6 @@ const ROOT_PITFALLS = {
 };
 
 const YOU = "<you>"; // the user name: the one part an extension cannot know
-let rootExample = ""; // usual scripts folder of this platform, with YOU in it
 let config = { scripts: [], errors: [], restorable: [], diskRoot: "" };
 let editing = null; // the script open in the editor, as given by getConfig()
 let savedCode = ""; // editor content as last loaded / saved
@@ -61,14 +60,18 @@ async function syntaxError(code) {
 }
 
 // Runs an action, shows its result, then shows the fresh configuration.
+// Returns whether it worked.
 async function act(fn, done) {
+  let ok = true;
   try {
     await fn();
     show(done || "", true);
   } catch (e) {
+    ok = false;
     show(String(e.message || e), false);
   }
   await refresh();
+  return ok;
 }
 
 function el(tag, props, children) {
@@ -197,7 +200,8 @@ async function refresh() {
     show(String(e.message || e), false);
     return;
   }
-  $("domains").replaceChildren(...config.scripts.map(scriptRow));
+  // Without a scripts folder, its files are not "not there": they are not used at all.
+  $("domains").replaceChildren(...config.scripts.filter((x) => config.diskRoot || !x.missing).map(scriptRow));
   $("restorable").replaceChildren(
     ...config.restorable.map((host) => {
       const back = el("button", { textContent: "Go back to the version before the AI" });
@@ -208,33 +212,33 @@ async function refresh() {
       return el("p", { className: "hint" }, [`${siteLabel(host)}: an existing script was changed since your AI worked there. `, back]);
     })
   );
-  // Not set yet: prefilled with the usual folder of the platform; only "<you>" is left to type.
-  if (document.activeElement !== $("diskRoot")) $("diskRoot").value = config.diskRoot || rootExample;
+  if (document.activeElement !== $("diskRoot")) $("diskRoot").value = config.diskRoot; // not set: the example, in gray
+  $("disableRoot").hidden = !config.diskRoot;
   // The script open in the editor was removed: close it.
   if (editing && !find(editing.id)) closeEditor(true);
 
   // What Chrome must allow for flexMonkey to work.
-  const usesDisk = config.scripts.some((x) => x.source === "disk" && !x.missing);
   const checks = [];
   if (!chrome.userScripts) {
     checks.push(statusLine(false, 'User scripts are not allowed: open chrome://extensions, flexMonkey "Details", enable "Allow User Scripts".'));
   }
-  if (usesDisk) {
-    if (!(await chrome.extension.isAllowedFileSchemeAccess())) {
-      checks.push(statusLine(false, 'The scripts folder needs file access: open chrome://extensions, flexMonkey "Details", enable "Allow access to file URLs".'));
-    }
-    if (!config.diskRoot) checks.push(statusLine(false, "Some scripts are files, but the scripts folder is not set (below)."));
-  }
-  checks.push(...config.errors.map((t) => statusLine(false, t)));
+  // A folder which is set must be readable. Said at the top and next to its field. Not set: nothing to say.
+  const orDisable = ' If you do not want to use a folder, click "Disable" next to its path.';
+  const folderProblem = !config.diskRoot
+    ? ""
+    : !(await chrome.extension.isAllowedFileSchemeAccess())
+      ? 'The scripts folder needs file access: open chrome://extensions, flexMonkey "Details", enable "Allow access to file URLs".' + orDisable
+      : config.folderUnreadable
+        ? `The scripts folder does not exist or cannot be read: ${config.diskRoot}` + "." + orDisable
+        : "";
+  if (folderProblem) checks.push(statusLine(false, folderProblem));
+  $("rootNote").textContent = folderProblem;
+  $("rootNote").hidden = !folderProblem;
+  // The engine says it too, in other words: once is enough.
+  checks.push(...config.errors.filter((t) => !(folderProblem && t.startsWith("cannot read the scripts folder"))).map((t) => statusLine(false, t)));
   $("ignored").textContent = config.ignored.length
     ? `Not run, the name is not an address (lower case, like www.example.com): ${config.ignored.join(", ")}`
     : "";
-  // Nothing is broken by an empty or absent folder: just a word next to its field.
-  $("rootNote").textContent =
-    config.folderUnreadable && !config.errors.length
-      ? "This folder does not exist or cannot be read. That is fine if you do not keep scripts in files." +
-        ((await chrome.extension.isAllowedFileSchemeAccess()) ? "" : ' To use it: chrome://extensions, flexMonkey "Details", "Allow access to file URLs".')
-      : "";
   $("checks").replaceChildren(...checks);
 }
 
@@ -447,18 +451,21 @@ $("addDomain").onclick = () => {
 $("newDomain").addEventListener("keydown", (e) => {
   if (e.key === "Enter") $("addDomain").click();
 });
-$("saveRoot").onclick = () => {
-  if ($("diskRoot").value.includes(YOU)) {
-    $("diskRoot").focus();
-    return show(`Replace ${YOU} with your user name first.`, false);
-  }
-  act(() => ask("setDiskRoot", { path: $("diskRoot").value }), "Scripts folder saved");
+const disableFolder = () => act(() => ask("setDiskRoot", { path: "" }), "Scripts folder disabled");
+$("disableRoot").onclick = () => {
+  $("diskRoot").blur(); // so that the field is emptied too
+  disableFolder();
 };
-// Focusing the prefilled field selects "<you>": just type the user name over it.
-$("diskRoot").addEventListener("focus", () => {
-  const i = $("diskRoot").value.indexOf(YOU);
-  if (i >= 0) setTimeout(() => $("diskRoot").setSelectionRange(i, i + YOU.length));
-});
+$("saveRoot").onclick = async () => {
+  const path = $("diskRoot").value.trim();
+  if (!path && config.diskRoot) return disableFolder();
+  if (!path || path.includes(YOU)) {
+    $("diskRoot").focus();
+    return show(path ? `Replace ${YOU} with your user name first.` : "Type the path of the folder first.", false);
+  }
+  // Saved but unusable: the red message says why, "saved" would sound like all is well.
+  if ((await act(() => ask("setDiskRoot", { path }))) && $("rootNote").hidden) show("Scripts folder saved", true);
+};
 $("diskRoot").addEventListener("keydown", (e) => {
   if (e.key === "Enter") $("saveRoot").click();
 });
@@ -466,8 +473,7 @@ $("diskRoot").addEventListener("keydown", (e) => {
 (async () => {
   const { os } = await chrome.runtime.getPlatformInfo();
   const example = ROOT_EXAMPLES[os] || ROOT_EXAMPLES.linux;
-  rootExample = example;
-  $("diskRoot").placeholder = rootExample;
+  $("diskRoot").placeholder = example;
   $("rootHint").textContent = "Proposed: " + example + " (replace <you> with your user name). Any other absolute path works too, except:";
   $("rootPitfalls").replaceChildren(...(ROOT_PITFALLS[os] || ROOT_PITFALLS.linux).map((t) => el("li", { textContent: t })));
   await refresh();

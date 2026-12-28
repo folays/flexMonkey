@@ -143,9 +143,10 @@
   <div class="row">
     <input type="text" id="diskRoot" class="grow" spellcheck="false">
     <button id="saveRoot" class="primary">Save</button>
+    <button id="disableRoot" title="Stop using a folder: its scripts no longer run. The files are not touched, and their switches are kept in case you set the folder again." hidden>Disable</button>
   </div>
   <p class="hint" id="ignored" style="color:#d9a34a"></p>
-  <p class="hint" id="rootNote"></p>
+  <div class="status bad" id="rootNote" hidden></div>
   <p class="hint" id="rootHint"></p>
   <ul class="hint" id="rootPitfalls"></ul>
 </main>

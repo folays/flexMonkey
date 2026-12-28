@@ -275,13 +275,26 @@ async function syncFor(address) {
   }
   return result;
 }
+// No scripts folder (never set, or disabled): its scripts do not run. Like files which disappeared:
+// their switches are kept, in case the folder comes back.
+async function forgetFolder() {
+  const all = await getScripts();
+  const gone = Object.keys(all).filter((id) => (parseId(id) || {}).source === "disk" && !normalize(all[id]).missing);
+  if (!gone.length) return;
+  await saveScripts({ ...all, ...Object.fromEntries(gone.map((id) => [id, { ...normalize(all[id]), missing: true }])) });
+  if (chrome.userScripts) await unregister(...gone);
+}
 // The same for every site which has a file or a folder, or had one.
 async function syncAllDisk() {
   const hosts = new Set();
-  const root = (await stored(ROOT_KEY, "")) ? await listDir() : [];
+  if (!(await stored(ROOT_KEY, ""))) {
+    await forgetFolder();
+    return [];
+  }
+  const root = await listDir();
   if (!root) {
-    // The folder is optional: an error only if scripts are expected in it (see folderUnreadable in
-    // getConfig for the other case).
+    // The options page always says it (folderUnreadable in getConfig). The badge of the toolbar icon
+    // only if scripts are expected in the folder.
     const all = Object.entries(await getScripts());
     const used = all.some(([id, opt]) => id.startsWith("disk:") && normalize(opt).enabled && !normalize(opt).missing);
     return used ? ["cannot read the scripts folder: the scripts which are files may not run"] : [];
@@ -925,7 +938,8 @@ chrome.runtime.onInstalled.addListener((details) =>
   enqueue(async () => {
     // Show the options page when there is something to set up: at first install, or when sites
     // use a disk script while the scripts folder is not set.
-    const usesDisk = Object.keys(await getScripts()).some((id) => id.startsWith("disk:"));
+    // Not for a folder which the user disabled: its scripts are marked as missing.
+    const usesDisk = Object.entries(await getScripts()).some(([id, opt]) => id.startsWith("disk:") && !normalize(opt).missing);
     if (details.reason === "install" || (usesDisk && !(await stored(ROOT_KEY, "")))) chrome.runtime.openOptionsPage();
     await registerAll();
   })
