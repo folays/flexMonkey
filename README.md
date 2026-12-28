@@ -1,4 +1,4 @@
-# flexMonkey
+# <img src="icon/flexMonkey.svg" alt="" width="48" height="48" align="top"> flexMonkey
 
 A small Chrome extension that runs **your own scripts** on **the sites you choose**.
 
