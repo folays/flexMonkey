@@ -48,11 +48,31 @@
   const checkKey = (key) => {
     if (typeof key !== "string") throw new TypeError("flexMonkey: a key must be a string");
   };
-  // Every write goes through here. `set`: [[key, value]], so that any key is plain data.
-  async function write(msg) {
-    const r = await chrome.runtime.sendMessage(msg);
-    if (!r || !r.ok) throw new Error("flexMonkey: not saved" + (r && r.error ? ": " + r.error : ""));
-    return r;
+  // Every write goes through here, after touch() on its `keys`. `set`: [[key, value]], so that any key
+  // is plain data.
+  async function write(keys, msg) {
+    const mine = keys.map((k) => [k, touched.get(k)]);
+    try {
+      const r = await chrome.runtime.sendMessage(msg);
+      if (!r || !r.ok) throw new Error("flexMonkey: not saved" + (r && r.error ? ": " + r.error : ""));
+      return r;
+    } catch (e) {
+      await reread(mine);
+      throw e;
+    }
+  }
+  // After a failed write: the page takes the saved values again, except for a key written since.
+  async function reread(mine) {
+    let saved;
+    try {
+      saved = await chrome.runtime.sendMessage({ flexMonkey: "getAll" });
+    } catch (e) {} // extension updated or removed: nothing to compare with
+    if (!saved || typeof saved !== "object") return;
+    for (const [k, n] of mine) {
+      if (touched.get(k) !== n) continue;
+      if (Object.hasOwn(saved, k)) values[k] = saved[k];
+      else delete values[k];
+    }
   }
 
   // Values injected with another script of the page: a script for a pattern (*.example.com) comes
@@ -80,15 +100,25 @@
     getValue(key, def) {
       return has(key) ? copy(values[key]) : def;
     },
-    setValue(key, value) {
+    // (Up to its first await, an async function runs at once: getValue sees the new value right after.)
+    async setValue(key, value) {
+      checkKey(key);
+      const v = copy(value);
       touch(key);
-      values[key] = copy(value);
-      return write({ flexMonkey: "setValue", key, value: values[key] });
+      if (v === undefined) {
+        // No value, as in compareAndSet.
+        delete values[key];
+        await write([key], { flexMonkey: "deleteValue", key });
+        return;
+      }
+      values[key] = v;
+      await write([key], { flexMonkey: "setValue", key, value: v });
     },
-    deleteValue(key) {
+    async deleteValue(key) {
+      checkKey(key);
       touch(key);
       delete values[key];
-      return write({ flexMonkey: "deleteValue", key });
+      await write([key], { flexMonkey: "deleteValue", key });
     },
     // Like getValue: what this page knows (the values at its load, then its own writes).
     range(from, to, opt) {
@@ -114,14 +144,14 @@
       if (both) throw new TypeError("flexMonkey: set and deleted in the same batch: " + both[0]);
       for (const [k, v] of put) touch(k), (values[k] = v);
       for (const k of del) touch(k), delete values[k];
-      await write({ flexMonkey: "batch", set: put, delete: del });
+      await write([...put.map(([k]) => k), ...del], { flexMonkey: "batch", set: put, delete: del });
     },
     async compareAndSet(key, expected, value) {
       checkKey(key);
       const opt = (v) => (v === undefined ? [] : [copy(v)]); // [] = no value: a message cannot hold undefined
       touch(key);
       const mine = touched.get(key);
-      const r = await write({ flexMonkey: "compareAndSet", key, expected: opt(expected), value: opt(value) });
+      const r = await write([key], { flexMonkey: "compareAndSet", key, expected: opt(expected), value: opt(value) });
       // This page now knows the saved value, whatever the result (unless it wrote again meanwhile).
       if (touched.get(key) === mine) {
         if (r.now.length) values[key] = r.now[0];

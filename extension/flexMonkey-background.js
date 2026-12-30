@@ -281,8 +281,9 @@ async function forgetFolder() {
   const all = await getScripts();
   const gone = Object.keys(all).filter((id) => (parseId(id) || {}).source === "disk" && !normalize(all[id]).missing);
   if (!gone.length) return;
-  await saveScripts({ ...all, ...Object.fromEntries(gone.map((id) => [id, { ...normalize(all[id]), missing: true }])) });
+  // First out of Chrome, then said to be gone: if it stops midway, the next call does it again.
   if (chrome.userScripts) await unregister(...gone);
+  await saveScripts({ ...all, ...Object.fromEntries(gone.map((id) => [id, { ...normalize(all[id]), missing: true }])) });
 }
 // The same for every site which has a file or a folder, or had one.
 async function syncAllDisk() {
@@ -856,9 +857,13 @@ const pageHandlers = {
     const dark = await darkChoices();
     const write = {};
     let count = 0;
+    const skipped = []; // names which are not valid: said, but the rest of the backup is still good
     for (const [id, opt] of Object.entries(own(SCRIPTS_KEY))) {
       const p = parseId(id);
-      if (!p) throw new Error("bad script name in the backup: " + id);
+      if (!p) {
+        skipped.push(id);
+        continue;
+      }
       scripts[id] = normalize(opt); // of a file: only its switch, kept in case the file is or comes here
       if (p.source !== "internal") continue;
       count++;
@@ -879,12 +884,13 @@ const pageHandlers = {
     // Not the scripts folder: a file must not choose where code is read from.
     await chrome.storage.local.set(write);
     await saveScripts(scripts);
+    const warnings = skipped.length ? ["not imported, bad script name: " + skipped.join(", ")] : [];
     try {
       await registerAll();
     } catch (e) {
-      return { count, warning: String((e && e.message) || e) };
+      warnings.push(String((e && e.message) || e));
     }
-    return { count };
+    return { count, warning: warnings.join("\n") };
   },
 };
 
@@ -910,7 +916,9 @@ chrome.runtime.onUserScriptMessage.addListener((msg, sender, sendResponse) => {
     try {
       result = await onScriptMessage(msg, sender);
     } catch (e) {
-      if (msg && msg.flexMonkey !== "getAll") result = { ok: false, error: String((e && e.message) || e) };
+      const error = String((e && e.message) || e);
+      if (msg && msg.flexMonkey === "aiImport") result = "error: " + error; // this one is answered with a text
+      else if (msg && msg.flexMonkey !== "getAll") result = { ok: false, error };
       throw e; // also shown as the red ERR badge
     }
   }).then(() => sendResponse(result));

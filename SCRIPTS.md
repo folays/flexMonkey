@@ -186,7 +186,10 @@ script for `http://example.com` has others in `https`. In these two cases, the v
 `flexMonkey.ready`. They survive browser restarts and extension
 updates. `setValue` is visible at once to `getValue` in the same page; it is saved in the
 background. `setValue`, `deleteValue`, `batch` and `compareAndSet` return a promise, fulfilled once the
-value is saved and rejected if it was not.
+value is saved and rejected if it was not (a value which is not JSON-serializable included). After a
+rejection the page takes the saved value again, except when the extension no longer answers for this site
+(script removed, scripts folder disabled, extension updated): the unsaved value then stays until a reload.
+A key is always a string, and `setValue(key, undefined)` is the same as `deleteValue(key)`.
 
 **A small database**: `range`, `batch` and `compareAndSet` are enough to build tables and indexes on top
 of the values. One key per item, instead of one big array, lets two tabs add items without erasing
